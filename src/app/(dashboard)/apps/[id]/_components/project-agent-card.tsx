@@ -31,7 +31,6 @@ import type { Agent } from "@/features/agent/types"
 import type { ProjectAgent, ProjectErrorResponse } from "@/features/project/types"
 import { cn } from "@/shared/lib/utils"
 
-const DEFAULT_APP_PORT = 3000
 const MIN_PORT = 1
 const MAX_PORT = 65535
 
@@ -57,8 +56,8 @@ function ProjectAgentCard({
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(
     agent?.id ?? null,
   )
-  const savedPort = toPort(agent?.port) ?? DEFAULT_APP_PORT
-  const [appPort, setAppPort] = useState(String(savedPort))
+  // Empty means "keep the port the project already has", the api skips it.
+  const [appPort, setAppPort] = useState("")
   const portInputId = useId()
   const queryClient = useQueryClient()
   const { enqueueSnackbar } = useSnackbar()
@@ -66,21 +65,22 @@ function ProjectAgentCard({
     projectQueries.useSetProjectAgent(projectId)
 
   const parsedPort = toPort(appPort)
-  const isPortInvalid = parsedPort === null
-  const hasPortChanged = parsedPort !== null && parsedPort !== savedPort
+  const isPortEmpty = appPort.trim() === ""
+  const isPortInvalid = !isPortEmpty && parsedPort === null
   const hasAgentChanged = selectedAgentId !== agent?.id
 
   const connectAgent = () => {
-    if (!selectedAgentId || parsedPort === null) {
+    if (!selectedAgentId || isPortInvalid) {
       return
     }
 
     setAgent(
-      { agentId: selectedAgentId, appPort: parsedPort },
+      { agentId: selectedAgentId, appPort: parsedPort ?? undefined },
       {
         // The api answers with the whole project, so the cache can take it as is.
         onSuccess: (response) => {
           queryClient.setQueryData(["project", projectId], response)
+          setAppPort("")
           // A running container keeps its old port until the next deploy.
           enqueueSnackbar(
             agent
@@ -155,6 +155,7 @@ function ProjectAgentCard({
                 min={MIN_PORT}
                 max={MAX_PORT}
                 step={1}
+                placeholder="3000"
                 value={appPort}
                 onChange={(event) => setAppPort(event.target.value)}
                 aria-invalid={isPortInvalid}
@@ -200,7 +201,7 @@ function ProjectAgentCard({
                 disabled={
                   !selectedAgentId ||
                   isPortInvalid ||
-                  (!hasAgentChanged && !hasPortChanged) ||
+                  (!hasAgentChanged && parsedPort === null) ||
                   isPending
                 }
                 onClick={connectAgent}
