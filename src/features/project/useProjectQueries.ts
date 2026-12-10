@@ -4,7 +4,7 @@ import { GeneralData } from "@/shared/types/responses"
 import { Deployment } from "@/features/deployment/types"
 import { projectService } from "./project-service"
 import { CreateProjectPayload } from "./schema"
-import { Project, ProjectDetail } from "./types"
+import { Project, ProjectDetail, SetProjectAgentPayload } from "./types"
 
 class ProjectQueries {
 
@@ -46,7 +46,7 @@ class ProjectQueries {
 
     useSetProjectAgent(projectId: string) {
         return useMutation({
-            mutationFn: (agentId: string) => projectService.setProjectAgent.bind(projectService)(projectId, agentId),
+            mutationFn: (payload: SetProjectAgentPayload) => projectService.setProjectAgent.bind(projectService)(projectId, payload),
         })
     }
 

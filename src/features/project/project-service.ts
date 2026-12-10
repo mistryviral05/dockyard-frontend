@@ -2,7 +2,7 @@ import { GeneralData } from "@/shared/types/responses"
 import { useApiStore } from "@/store/useApiStore"
 import { Deployment, StartedDeployment } from "@/features/deployment/types"
 import { CreateProjectPayload } from "./schema"
-import { CreatedProject, Project, ProjectDetail } from "./types"
+import { CreatedProject, Project, ProjectDetail, SetProjectAgentPayload } from "./types"
 
 class ProjectService {
 
@@ -20,8 +20,11 @@ class ProjectService {
         return useApiStore.getState().requestPost<GeneralData<CreatedProject>>(this.base, payload)
     }
 
-    setProjectAgent(projectId: string, agentId: string) {
-        return useApiStore.getState().requestPut<GeneralData<ProjectDetail>>(this.base + `/${projectId}/agent`, { agent_id: agentId })
+    setProjectAgent(projectId: string, { agentId, appPort }: SetProjectAgentPayload) {
+        return useApiStore.getState().requestPut<GeneralData<ProjectDetail>>(this.base + `/${projectId}/agent`, {
+            agent_id: agentId,
+            ...(appPort ? { app_port: appPort } : {}),
+        })
     }
 
     deployProject(projectId: string, branch?: string) {

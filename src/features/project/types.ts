@@ -31,6 +31,15 @@ export type ProjectAgent = {
     port: string
 }
 
+/**
+ * PUT /v1/projects/{id}/agent. `appPort` is optional, leaving it out or sending 0
+ * keeps the port the project already has.
+ */
+export type SetProjectAgentPayload = {
+    agentId: string
+    appPort?: number
+}
+
 /** The most recent deployment, `null` when nothing has been deployed yet. */
 export type ProjectLastDeployment = {
     id: string

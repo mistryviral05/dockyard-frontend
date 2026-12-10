@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import Link from "next/link"
 import { useQueryClient } from "@tanstack/react-query"
 import { isAxiosError } from "axios"
@@ -14,6 +14,8 @@ import {
   CardTitle,
 } from "@/shared/components/ui/card"
 import { Button } from "@/shared/components/ui/button"
+import { Input } from "@/shared/components/ui/input"
+import { Label } from "@/shared/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -27,6 +29,21 @@ import { CircularSpinner } from "@/shared/components/myui/circular-spinner"
 import { projectQueries } from "@/features/project/useProjectQueries"
 import type { Agent } from "@/features/agent/types"
 import type { ProjectAgent, ProjectErrorResponse } from "@/features/project/types"
+import { cn } from "@/shared/lib/utils"
+
+const DEFAULT_APP_PORT = 3000
+const MIN_PORT = 1
+const MAX_PORT = 65535
+
+/** A whole number from 1 to 65535, anything else is `null`. */
+function toPort(value?: string | null) {
+  if (!value || !/^\d+$/.test(value.trim())) {
+    return null
+  }
+
+  const port = Number(value)
+  return port >= MIN_PORT && port <= MAX_PORT ? port : null
+}
 
 function ProjectAgentCard({
   projectId,
@@ -38,37 +55,57 @@ function ProjectAgentCard({
   agents: Agent[]
 }) {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(
-    agent?.id ?? null
+    agent?.id ?? null,
   )
+  const savedPort = toPort(agent?.port) ?? DEFAULT_APP_PORT
+  const [appPort, setAppPort] = useState(String(savedPort))
+  const portInputId = useId()
   const queryClient = useQueryClient()
   const { enqueueSnackbar } = useSnackbar()
   const { mutate: setAgent, isPending } =
     projectQueries.useSetProjectAgent(projectId)
 
+  const parsedPort = toPort(appPort)
+  const isPortInvalid = parsedPort === null
+  const hasPortChanged = parsedPort !== null && parsedPort !== savedPort
+  const hasAgentChanged = selectedAgentId !== agent?.id
+
   const connectAgent = () => {
-    if (!selectedAgentId) {
+    if (!selectedAgentId || parsedPort === null) {
       return
     }
 
-    setAgent(selectedAgentId, {
-      // The api answers with the whole project, so the cache can take it as is.
-      onSuccess: (response) => {
-        queryClient.setQueryData(["project", projectId], response)
-        enqueueSnackbar("Server connected to this project", {
-          variant: "success",
-          autoHideDuration: 3000,
-        })
+    setAgent(
+      { agentId: selectedAgentId, appPort: parsedPort },
+      {
+        // The api answers with the whole project, so the cache can take it as is.
+        onSuccess: (response) => {
+          queryClient.setQueryData(["project", projectId], response)
+          // A running container keeps its old port until the next deploy.
+          enqueueSnackbar(
+            agent
+              ? "Server saved. Deploy again to apply the changes"
+              : "Server connected to this project",
+            {
+              variant: "success",
+              autoHideDuration: 3000,
+            },
+          )
+        },
+        onError: (error) => {
+          const message = isAxiosError<ProjectErrorResponse>(error)
+            ? error.response?.data?.error
+            : undefined
+          enqueueSnackbar(
+            message ?? "Failed to set the agent, please try again",
+            {
+              variant: "error",
+              autoHideDuration: 3000,
+            },
+          )
+        },
       },
-      onError: (error) => {
-        const message = isAxiosError<ProjectErrorResponse>(error)
-          ? error.response?.data?.error
-          : undefined
-        enqueueSnackbar(message ?? "Failed to set the agent, please try again", {
-          variant: "error",
-          autoHideDuration: 3000,
-        })
-      },
-    })
+    )
   }
 
   const nameById = (value: string | null) =>
@@ -108,39 +145,72 @@ function ProjectAgentCard({
             Create agent
           </Button>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              value={selectedAgentId}
-              onValueChange={(value) => setSelectedAgentId(value as string)}
-            >
-              <SelectTrigger className="min-w-48 flex-1">
-                <SelectValue placeholder="Select agent">
-                  {(value: string | null) => nameById(value)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                <SelectGroup>
-                  {agents.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={portInputId}>App Port</Label>
+              <Input
+                id={portInputId}
+                type="number"
+                inputMode="numeric"
+                min={MIN_PORT}
+                max={MAX_PORT}
+                step={1}
+                value={appPort}
+                onChange={(event) => setAppPort(event.target.value)}
+                aria-invalid={isPortInvalid}
+                aria-describedby={`${portInputId}-hint`}
+                className="font-mono"
+              />
+              <p
+                id={`${portInputId}-hint`}
+                className={cn(
+                  "text-xs",
+                  isPortInvalid ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                {isPortInvalid
+                  ? `Enter a port between ${MIN_PORT} and ${MAX_PORT}`
+                  : "The port your app listens on inside the container"}
+              </p>
+            </div>
 
-            <Button
-              size="sm"
-              disabled={
-                !selectedAgentId || selectedAgentId === agent?.id || isPending
-              }
-              onClick={connectAgent}
-            >
-              {isPending ? (
-                <CircularSpinner size="xs" data-icon="inline-start" />
-              ) : null}
-              {agent ? "Change" : "Connect"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                value={selectedAgentId}
+                onValueChange={(value) => setSelectedAgentId(value as string)}
+              >
+                <SelectTrigger className="min-w-48 flex-1">
+                  <SelectValue placeholder="Select agent">
+                    {(value: string | null) => nameById(value)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  <SelectGroup>
+                    {agents.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+
+              <Button
+                size="sm"
+                disabled={
+                  !selectedAgentId ||
+                  isPortInvalid ||
+                  (!hasAgentChanged && !hasPortChanged) ||
+                  isPending
+                }
+                onClick={connectAgent}
+              >
+                {isPending ? (
+                  <CircularSpinner size="xs" data-icon="inline-start" />
+                ) : null}
+                {agent ? "Change" : "Connect"}
+              </Button>
+            </div>
           </div>
         )}
       </CardContent>
